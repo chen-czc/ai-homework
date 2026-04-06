@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+
+# Papers workspace (keep structure but ignore content)
+papers/tex_src/*
+papers/en_markdown/*
+papers/zh_markdown/*
+papers/json_cache/*
+papers/temp/*
+!papers/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
