@@ -7,13 +7,13 @@ import logging
 import sys
 from pathlib import Path
 
-from llm_client import LLMClient, LLMConfig
-from workspace_manager import WorkspaceManager
-from cli_manager import CLIManager
-from skills.translator import TranslatorSkill
-from skills.summarizer import SummarizerSkill
-from skills.comparer import ComparerSkill
-from skills.chat_bot import ChatBotSkill
+from .llm_client import LLMClient, LLMConfig
+from .workspace_manager import WorkspaceManager
+from .cli_manager import CLIManager
+from .skills.translator import TranslatorSkill
+from .skills.summarizer import SummarizerSkill
+from .skills.comparer import ComparerSkill
+from .skills.chat_bot import ChatBotSkill
 
 
 def setup_logging(level=logging.INFO):
@@ -35,7 +35,7 @@ def main():
     logger = logging.getLogger(__name__)
 
     # Parse command line arguments
-    workspace_path = 'papers'
+    workspace_path = 'paper_agent/papers'
     if len(sys.argv) > 1:
         workspace_path = sys.argv[1]
 

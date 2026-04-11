@@ -53,9 +53,13 @@ class WorkspaceManager:
         """Scan the workspace and build the paper ledger."""
         self._ledger = []
 
-        # Scan tex_src for source archives
-        tex_files = list(self.workspace_root.glob(f'{self.TEX_SRC_DIR}/*.{tar.gz,tgz,zip}'))
-
+        # Scan tex_src for source archives (Python glob does not support brace expansion)
+        tex_files = []
+        for ext in ['.tar.gz', '.tgz', '.zip']:
+            tex_files.extend(self.workspace_root.glob(f'{self.TEX_SRC_DIR}/*{ext}'))
+            
+        print(f"tex_files: {[str(f) for f in tex_files]}")  # Debug print
+        
         for tex_file in tex_files:
             paper_id = self._extract_paper_id(tex_file.name)
             paper_info = {

@@ -5,7 +5,7 @@ Handles communication with local Ollama API.
 
 import time
 import logging
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional
 from dataclasses import dataclass
 import requests
 
@@ -15,7 +15,6 @@ logger = logging.getLogger(__name__)
 @dataclass
 class LLMConfig:
     """Configuration for LLM client."""
-
     base_url: str = "http://localhost:11434/v1"
     model: str = "qwen2.5:32b"
     timeout: int = 600  # seconds
@@ -27,11 +26,6 @@ class LLMClient:
     """Client for communicating with Ollama API."""
 
     def __init__(self, config: Optional[LLMConfig] = None):
-        """Initialize the LLM client.
-
-        Args:
-            config: LLMConfig instance, defaults to preset values
-        """
         self.config = config or LLMConfig()
         self.session = requests.Session()
         logger.info(f"Initialized LLM client: {self.config.model} @ {self.config.base_url}")
@@ -42,19 +36,7 @@ class LLMClient:
         temperature: float = 0.7,
         max_tokens: Optional[int] = None,
     ) -> str:
-        """Send a chat completion request to the LLM.
-
-        Args:
-            messages: List of message dicts with 'role' and 'content'
-            temperature: Sampling temperature (0.0 to 1.0)
-            max_tokens: Maximum tokens to generate
-
-        Returns:
-            Generated text response
-
-        Raises:
-            requests.RequestException: If all retries are exhausted
-        """
+        """Send a chat completion request to the LLM."""
         payload = {
             "model": self.config.model,
             "messages": messages,
@@ -75,7 +57,6 @@ class LLMClient:
                 response.raise_for_status()
                 result = response.json()
                 content = result['choices'][0]['message']['content']
-                logger.debug(f"LLM response: {len(content)} chars")
                 return content
 
             except requests.Timeout as e:
@@ -85,26 +66,28 @@ class LLMClient:
                 last_error = e
                 logger.warning(f"LLM request failed (attempt {attempt + 1}/{self.config.max_retries}): {e}")
 
-            # Exponential backoff
             if attempt < self.config.max_retries - 1:
                 delay = self.config.retry_delay * (2 ** attempt)
-                logger.debug(f"Retrying in {delay}s...")
                 time.sleep(delay)
 
         logger.error(f"All LLM request retries exhausted: {last_error}")
         raise last_error or requests.RequestException("LLM request failed")
 
-    def translate(self, text: str, context: Optional[str] = None) -> str:
+    def translate(self, text: str, context: Optional[Dict[str, str]] = None, glossary: str = "") -> str:
         """Translate text using the LLM.
-
-        Args:
-            text: Text to translate
-            context: Optional context for better translation (previous paragraphs)
-
-        Returns:
-            Translated text
+        新增需求 1：强制要求保留英文对照。
+        新增需求 2：注入全局术语表（glossary）。
+        恢复原版：使用单段 context (prev_context)。
         """
-        system_prompt = "You are a professional academic translator. Translate the following English text to Chinese."
+        system_prompt = (
+            "You are a professional academic translator. Translate the following English text to Chinese.\n"
+            "CRITICAL RULE: For academic terms, algorithms, proper nouns, and key concepts, "
+            "you MUST keep the original English in parentheses after the Chinese translation. "
+            "Format explicitly as: 中文译名 (English Term). For example: 强化学习 (Reinforcement Learning)."
+        )
+
+        if glossary:
+            system_prompt += f"\n\nHere is the global glossary for this paper. Strictly follow these translations:\n{glossary}"
 
         if context:
             system_prompt += (
@@ -122,6 +105,24 @@ class LLMClient:
 
         return self.chat(messages, temperature=0.3)
 
+    def polish(self, zh_text: str) -> str:
+        """Polish the translated text and remove AI meta-conversations.
+        新增需求 3：全文润色与废话清理。
+        """
+        system_prompt = (
+            "You are an expert academic editor. Your task is to polish the following translated Chinese academic text. "
+            "Follow these rules strictly:\n"
+            "1. Improve fluency, academic tone, and logical coherence.\n"
+            "2. Ensure all professional terms strictly follow the '中文译名 (English Term)' format.\n"
+            "3. DELETE ANY conversational filler, meta-text, or apologies (e.g., 'Here is the translation', 'Sure, translated text:', 'Note that...').\n"
+            "4. DO NOT add any comments. Output ONLY the polished academic markdown text."
+        )
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": zh_text},
+        ]
+        return self.chat(messages, temperature=0.4)
+    
     def summarize(self, text: str) -> str:
         """Summarize text using the LLM.
 

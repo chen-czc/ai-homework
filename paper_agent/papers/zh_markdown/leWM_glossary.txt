@@ -1,0 +1,22 @@
+Here is a translation glossary of 10-20 core academic terms from the provided introduction:
+
+1. Joint Embedding Predictive Architectures (JEPAs) - 联合嵌入预测架构
+2. World Models (WMs) - 世界模型
+3. Latent Space - 隐空间
+4. End-to-End Training - 端到端训练
+5. Sensory Inputs - 感知输入
+6. Action Planning - 行动规划
+7. Offline Setting - 离线设置
+8. Synthetic Experience - 合成经验
+9. Counterfactual Action Sequences - 反事实行动序列
+10. Temporal Dynamics - 时间动态
+11. Latent Representation - 隐表示
+12. Model Collapse - 模型崩溃
+13. Regularizer - 正则化项
+14. Gaussian-distributed Latent Embeddings - 高斯分布的隐嵌入
+15. Hyperparameters - 超参数
+16. Auxiliary Supervision - 辅助监督
+17. Exponential Moving Averages - 指数移动平均
+18. Pre-trained Encoders - 预训练编码器
+19. Representation Collapse - 表征崩溃
+20. Surprise Evaluation - 奇异评估
