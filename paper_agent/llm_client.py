@@ -1,34 +1,99 @@
 """LLM Client for Paper Agent.
 
 Handles communication with local Ollama API.
+（论文代理的 LLM 客户端。专门负责与本地 Ollama 或兼容 OpenAI 接口的大模型服务进行通信。）
 """
 
+import os
 import time
 import logging
+from datetime import datetime
 from typing import List, Dict, Optional
 from dataclasses import dataclass
 import requests
 
+# =====================================================================
+# 宏开关与日志配置
+# =====================================================================
+ENABLE_DIALOGUE_RECORDING = True  # True: 开启对话记录; False: 关闭记录
+
+# 记录程序启动时间，作为本次运行的专属日志文件夹名
+# 例如：20260411_163500
+PROGRAM_START_TIME = datetime.now().strftime("%Y%m%d_%H%M%S")
+# 主日志目录名
+LOG_BASE_DIR = "llm_dialogue_logs"
+# =====================================================================
+
+# 初始化日志记录器，方便在终端追踪请求状态
 logger = logging.getLogger(__name__)
 
 
 @dataclass
 class LLMConfig:
-    """Configuration for LLM client."""
+    """Configuration for LLM client.
+    （集中管理大模型调用的核心参数）
+    """
+    # 默认调用本地 Ollama 暴露的 v1 接口
     base_url: str = "http://localhost:11434/v1"
+    # 指定使用的模型名称
     model: str = "qwen2.5:32b"
+    # 请求超时时间，处理翻译和润色时耗时较长，设置为 10 分钟（600秒）
     timeout: int = 600  # seconds
+    # 请求失败（如网络抖动）时的最大重试次数
     max_retries: int = 3
+    # 重试的初始延迟时间（会配合下面的“指数退避”机制使用）
     retry_delay: float = 2.0  # seconds
 
 
 class LLMClient:
-    """Client for communicating with Ollama API."""
+    """Client for communicating with Ollama API.
+    （核心通信类）
+    """
 
     def __init__(self, config: Optional[LLMConfig] = None):
         self.config = config or LLMConfig()
+        # 亮点：使用 requests.Session() 而不是 requests.post()。
+        # Session 可以复用底层的 TCP 连接，在进行逐段翻译（密集请求）时能显著提升网络通信速度
         self.session = requests.Session()
         logger.info(f"Initialized LLM client: {self.config.model} @ {self.config.base_url}")
+
+    def _record_dialogue(self, action_type: str, messages: List[Dict[str, str]], response: str):
+        """
+        （内部辅助方法：记录对话日志。按任务类型和日期存入文件，如 translate_20260411.log）
+        """
+        # 如果宏开关关闭，直接跳过
+        if not ENABLE_DIALOGUE_RECORDING:
+            return
+
+        try:
+            # 确保主日志目录存在 (llm_dialogue_logs)
+            os.makedirs(LOG_BASE_DIR, exist_ok=True)
+
+            # 获取当前日期和时间
+            now = datetime.now()
+            current_date = now.strftime("%Y%m%d")
+            current_time = now.strftime("%Y-%m-%d %H:%M:%S")
+
+            # 构建日志文件名：如 translate_20260411.log
+            log_file_name = f"{action_type}_{current_date}.log"
+            log_file_path = os.path.join(LOG_BASE_DIR, log_file_name)
+
+            # 以追加模式(a)写入日志。如果文件不存在会自动创建，存在则在末尾追加
+            with open(log_file_path, "a", encoding="utf-8") as f:
+                f.write(f"[{current_time}]\n")
+                f.write("[Prompt]\n")
+                
+                # 遍历拼接所有的上下文消息
+                for msg in messages:
+                    f.write(f"<Role: {msg['role'].upper()} >\n{msg['content']}\n")
+                
+                f.write("\n[Response]\n")
+                f.write(f"{response}\n")
+                f.write("="*60 + "\n\n")
+                
+        except Exception as e:
+            # 容错：写日志失败不应影响主业务流程
+            logger.error(f"Failed to record dialogue log: {e}")
 
     def chat(
         self,
@@ -36,7 +101,10 @@ class LLMClient:
         temperature: float = 0.7,
         max_tokens: Optional[int] = None,
     ) -> str:
-        """Send a chat completion request to the LLM."""
+        """Send a chat completion request to the LLM.
+        （底层的通用发包函数，内置了超时处理和重试机制）
+        """
+        # 按照 OpenAI /v1/chat/completions 的标准格式组装 payload
         payload = {
             "model": self.config.model,
             "messages": messages,
@@ -47,6 +115,7 @@ class LLMClient:
 
         last_error = None
 
+        # 进入重试循环，最多尝试 max_retries 次
         for attempt in range(self.config.max_retries):
             try:
                 response = self.session.post(
@@ -54,31 +123,38 @@ class LLMClient:
                     json=payload,
                     timeout=self.config.timeout,
                 )
+                # 如果 HTTP 状态码不是 200 左右，主动抛出异常
                 response.raise_for_status()
+                
+                # 解析返回的 JSON 并提取大模型的文本回复
                 result = response.json()
                 content = result['choices'][0]['message']['content']
                 return content
 
             except requests.Timeout as e:
+                # 捕获大模型推理超时的情况
                 last_error = e
                 logger.warning(f"LLM request timeout (attempt {attempt + 1}/{self.config.max_retries})")
             except requests.RequestException as e:
+                # 捕获其他网络错误（如本地 Ollama 没启动、拒绝连接等）
                 last_error = e
                 logger.warning(f"LLM request failed (attempt {attempt + 1}/{self.config.max_retries}): {e}")
 
+            # 亮点：指数退避重试策略 (Exponential Backoff)
+            # 等待时间随失败次数呈指数增长（2秒 -> 4秒），避免在服务端高负载时继续疯狂发包导致彻底雪崩
             if attempt < self.config.max_retries - 1:
                 delay = self.config.retry_delay * (2 ** attempt)
                 time.sleep(delay)
 
+        # 所有重试耗尽，抛出最终的异常给上层处理
         logger.error(f"All LLM request retries exhausted: {last_error}")
         raise last_error or requests.RequestException("LLM request failed")
 
     def translate(self, text: str, context: Optional[Dict[str, str]] = None, glossary: str = "") -> str:
         """Translate text using the LLM.
-        新增需求 1：强制要求保留英文对照。
-        新增需求 2：注入全局术语表（glossary）。
-        恢复原版：使用单段 context (prev_context)。
+        （核心翻译方法）
         """
+        # 系统提示词：确立学术翻译人设，并下达“强制保留英文对照”的绝对指令
         system_prompt = (
             "You are a professional academic translator. Translate the following English text to Chinese.\n"
             "CRITICAL RULE: For academic terms, algorithms, proper nouns, and key concepts, "
@@ -86,16 +162,18 @@ class LLMClient:
             "Format explicitly as: 中文译名 (English Term). For example: 强化学习 (Reinforcement Learning)."
         )
 
+        # 如果上层传入了全局术语表，将其拼接到指令中，强制大模型服从该术语表
         if glossary:
             system_prompt += f"\n\nHere is the global glossary for this paper. Strictly follow these translations:\n{glossary}"
 
+        # 如果上层传入了上一段的翻译记录，将其作为滑动上下文注入，保证上下段落语境一致
         if context:
             system_prompt += (
                 "\n\nHere is the previous paragraph for context reference:\n"
                 f"Original: {context['original']}\n"
                 f"Translation: {context['translation']}\n\n"
                 "Use this context to maintain consistency in terminology and style, "
-                "but translate ONLY the new text provided by the user."
+                "but translate ONLY the new text provided by the user." # 警告大模型不要重复翻译上下文
             )
 
         messages = [
@@ -103,34 +181,39 @@ class LLMClient:
             {"role": "user", "content": text},
         ]
 
-        return self.chat(messages, temperature=0.3)
+        # 翻译需要高度严谨，将温度值（temperature）调低至 0.3，限制其发散思维
+        response = self.chat(messages, temperature=0.3)
+        # 拦截并记录对话日志
+        self._record_dialogue("translate", messages, response)
+        return response
 
     def polish(self, zh_text: str) -> str:
         """Polish the translated text and remove AI meta-conversations.
-        新增需求 3：全文润色与废话清理。
+        （核心润色方法）
         """
+        # 系统提示词：确立学术编辑人设，要求润色文字，且严厉禁止输出大模型的“废话”
         system_prompt = (
             "You are an expert academic editor. Your task is to polish the following translated Chinese academic text. "
             "Follow these rules strictly:\n"
-            "1. Improve fluency, academic tone, and logical coherence.\n"
-            "2. Ensure all professional terms strictly follow the '中文译名 (English Term)' format.\n"
-            "3. DELETE ANY conversational filler, meta-text, or apologies (e.g., 'Here is the translation', 'Sure, translated text:', 'Note that...').\n"
+            "1. Improve fluency, academic tone, and logical coherence.\n" # 提升流畅度和学术语调
+            "2. Ensure all professional terms strictly follow the '中文译名 (English Term)' format.\n" # 检查并维持中英对照格式
+            "3. DELETE ANY conversational filler, meta-text, or apologies (e.g., 'Here is the translation', 'Sure, translated text:', 'Note that...').\n" # 杀灭大模型开场白和结语
             "4. DO NOT add any comments. Output ONLY the polished academic markdown text."
         )
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": zh_text},
         ]
-        return self.chat(messages, temperature=0.4)
+        
+        # 润色相当于一定程度的“重写”，需要赋予大模型一点创造力，因此温度值设为 0.4
+        response = self.chat(messages, temperature=0.4)
+        # 拦截并记录对话日志
+        self._record_dialogue("polish", messages, response)
+        return response
     
     def summarize(self, text: str) -> str:
         """Summarize text using the LLM.
-
-        Args:
-            text: Text to summarize
-
-        Returns:
-            Summary text
+        （文本总结摘要方法）
         """
         messages = [
             {
@@ -139,15 +222,20 @@ class LLMClient:
             },
             {"role": "user", "content": text},
         ]
-        return self.chat(messages, temperature=0.5)
+        
+        # 摘要需要一定的概括重组能力，temperature 设置为 0.5
+        response = self.chat(messages, temperature=0.5)
+        # 拦截并记录对话日志
+        self._record_dialogue("summarize", messages, response)
+        return response
 
     def check_connection(self) -> bool:
         """Check if the LLM server is reachable.
-
-        Returns:
-            True if connection succeeds, False otherwise
+        （健康检查：验证 Ollama 服务端是否存活并可访问）
         """
         try:
+            # 细节：Ollama 的状态接口并不是标准的 OpenAI /v1 接口，而是它自带的 /api/tags
+            # 因此这里用 .replace('/v1', '') 移除 OpenAI 兼容路由的后缀，访问 Ollama 的原生 API
             response = self.session.get(
                 f"{self.config.base_url.replace('/v1', '')}/api/tags",
                 timeout=5,
@@ -161,9 +249,7 @@ class LLMClient:
 
     def get_available_models(self) -> List[str]:
         """Get list of available models from the server.
-
-        Returns:
-            List of model names
+        （获取当前 Ollama 服务器上已经拉取的所有模型列表）
         """
         try:
             response = self.session.get(

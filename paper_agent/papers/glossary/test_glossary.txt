@@ -1,0 +1,12 @@
+- Dynamics - 动力学
+- Latent Space - 隐空间
+- Physical Quantities - 物理量
+- Probes - 探针
+- Embedding - 嵌入
+- Decoder - 解码器
+- Reconstruction - 重构
+- t-SNE - t-SNE（t分布随机邻域嵌入）
+- Temporal Straightening Hypothesis - 时间直线化假设
+- Cosine Similarity - 余弦相似度
+- Trajectories - 轨迹
+- Regularization - 正则化

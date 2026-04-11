@@ -9,12 +9,14 @@ dist/
 build/
 
 # Papers workspace (keep structure but ignore content)
-papers/tex_src/*
-papers/en_markdown/*
-papers/zh_markdown/*
-papers/json_cache/*
-papers/temp/*
-!papers/.gitkeep
+papers/tex/*
+papers/en/*
+papers/zh/*
+papers/cache/*
+papers/tmp/*
+papers/pdf/*
+papers/glossary/*
+
 
 # IDE
 .vscode/
@@ -26,3 +28,6 @@ papers/temp/*
 # OS
 .DS_Store
 Thumbs.db
+
+# LOG
+llm_dialogue_logs

@@ -119,7 +119,7 @@ class TranslatorSkill(BaseSkill):
         try:
             logger.info("Extracting global glossary...")
             paper_glossary = self._extract_global_glossary(en_content)
-            glossary_path = Path(str(self.workspace_manager.get_zh_md_path(paper_id)).replace('.md', '_glossary.txt'))
+            glossary_path = Path(str(self.workspace_manager.get_glossary_path(paper_id)).replace('.md', '_glossary.txt'))
             self.workspace_manager.write_file(glossary_path, paper_glossary)
         except Exception as e:
             logger.warning(f"Failed to extract global glossary: {e}")
