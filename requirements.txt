@@ -1,2 +1,3 @@
 requests>=2.31.0
 pylatexenc>=2.10
+tqdm

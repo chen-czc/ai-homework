@@ -1,12 +1,10 @@
-- Dynamics - 动力学
-- Latent Space - 隐空间
-- Physical Quantities - 物理量
-- Probes - 探针
-- Embedding - 嵌入
-- Decoder - 解码器
-- Reconstruction - 重构
-- t-SNE - t-SNE（t分布随机邻域嵌入）
-- Temporal Straightening Hypothesis - 时间直线化假设
-- Cosine Similarity - 余弦相似度
-- Trajectories - 轨迹
-- Regularization - 正则化
+- dynamics - 动力学
+- latent space - 隐空间
+- physical quantities - 物理量
+- latent embeddings - 隐嵌入
+- world model - 世界模型
+- detect changes - 检测变化
+- probing - 探针测试
+- linear probes - 线性探针
+- non-linear probes - 非线性探针
+- latent representations - 隐表示

@@ -48,7 +48,7 @@ def main():
     # Initialize LLM client
     llm_config = LLMConfig(
         base_url="http://localhost:11434/v1",
-        model="qwen2.5:32b",
+        model="qwen3.5-moe-128k:35b",
         timeout=600,
         max_retries=3,
         retry_delay=2.0,

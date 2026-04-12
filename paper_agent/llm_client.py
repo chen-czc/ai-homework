@@ -36,7 +36,7 @@ class LLMConfig:
     # 默认调用本地 Ollama 暴露的 v1 接口
     base_url: str = "http://localhost:11434/v1"
     # 指定使用的模型名称
-    model: str = "qwen2.5:32b"
+    model: str = "qwen3.5-moe-128k:35b"
     # 请求超时时间，处理翻译和润色时耗时较长，设置为 10 分钟（600秒）
     timeout: int = 600  # seconds
     # 请求失败（如网络抖动）时的最大重试次数
