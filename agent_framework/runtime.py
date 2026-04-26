@@ -161,9 +161,13 @@ class IntentRouter:
         {"intents": ["translate"], "paper_ids": ["paperA"], "reason": "..."}
         """
         prompt = (
-            "你是一个论文 Agent 的规划器。请从用户输入中识别意图与论文ID。\n"
-            "可选 intents 只有: pdf_parse, translate, summarize, compare, chat。\n"
-            "只输出 JSON，不要输出其它解释。"
+            "你是意图识别模块。从用户输入中提取意图和论文ID，严格按以下 JSON 格式返回，不要输出任何其他内容：\n"
+            '{"intents": ["xxx"], "paper_ids": ["xxx"], "reason": "xxx"}\n\n'
+            "规则：\n"
+            '1. intents 只能是以下值的列表（可多选）：pdf_parse, translate, summarize, compare, chat\n'
+            "2. paper_ids 是论文标识符列表；无法识别则为空列表 []\n"
+            "3. reason 填写简要判断依据\n"
+            "4. 只输出上述 JSON，禁止输出 markdown 标记、解释文字或其他字段名"
         )
         messages = [
             {"role": "system", "content": prompt},
@@ -176,7 +180,9 @@ class IntentRouter:
                 model=self.model_selector.get_model_for_planner(),
             )
             payload = self._safe_load_json(content)
-            intents = payload.get("intents", [])
+            # 兼容模型返回 "intent"（单数）的情况，统一归一为列表
+            raw_intents = payload.get("intents") or payload.get("intent") or []
+            intents = raw_intents if isinstance(raw_intents, list) else [raw_intents]
             paper_ids = payload.get("paper_ids", [])
             if not isinstance(intents, list):
                 intents = []

@@ -36,15 +36,15 @@ def _build_model_selector() -> ModelSelector:
     - skill_model_map: 各技能执行模型
     """
     return ModelSelector(
-        planner_model="qwen3.5-moe-128k:35b",
-        chat_model="qwen3.5-moe-128k:35b",
-        default_skill_model="qwen3.5-moe-128k:35b",
+        planner_model="glm-5",
+        chat_model="glm-5",
+        default_skill_model="glm-5",
         skill_model_map={
-            "translate": "qwen3.5-moe-128k:35b",
-            "summarize": "qwen3.5-moe-128k:35b",
-            "compare": "qwen3.5-moe-128k:35b",
-            "pdf_parse": "qwen3.5-moe-128k:35b",
-            # qwen3.5-moe-128k:35b
+            "translate": "glm-5",
+            "summarize": "glm-5",
+            "compare": "glm-5",
+            "pdf_parse": "glm-5",
+            # glm-5
             # pdf_parse 主要是本地解析，可不配置模型
         },
     )
@@ -90,23 +90,30 @@ def main():
 
     # 1) 初始化基础设施（工作区 + LLM 客户端）
     workspace_manager = WorkspaceManager("papers")
-    llm_client = LLMClient(
-        # LLMConfig(
-        #     base_url="http://localhost:11434/v1",
-        #     model="qwen3.5-moe-128k:35b",
-        #     timeout=1200,
-        #     max_retries=3,
-        #     retry_delay=2.0,
-        # )
-        LLMConfig(
-            base_url="https://open.bigmodel.cn/api/anthropic",
-            model="glm-5",
-            timeout=1200,
-            api_key="",
-            max_retries=3,
-            retry_delay=2.0,
-        )
+
+    # ===== LLM 配置（二选一，取消对应注释即可）=====
+
+    # 方案 A：本地 Ollama（api_key 留 None）
+    # llm_config = LLMConfig(
+    #     base_url="http://localhost:11434/v1",
+    #     model="glm-5",
+    # )
+
+    # 方案 B：远程 API（填写 api_key）
+    llm_config = LLMConfig(
+        base_url="https://open.bigmodel.cn/api/coding/paas/v4",
+        model="glm-5",
+        api_key="",  # TODO: 填入你的 API Key
+        timeout=1200,
     )
+
+    llm_client = LLMClient(llm_config)
+
+    if not llm_client.check_connection():
+        if llm_config.api_key:
+            print("警告：当前无法连接远程 LLM API。请检查 base_url 和 api_key 配置。")
+        else:
+            print("警告：当前无法连接本地 Ollama 服务。请先启动 Ollama 后再运行。")
 
     # 2) 模型路由配置：支持“规划/对话/技能”使用不同模型
     model_selector = _build_model_selector()
@@ -125,9 +132,6 @@ def main():
         model_selector=model_selector,
         logger=logger,
     )
-
-    if not llm_client.check_connection():
-        print("警告：当前无法连接 LLM 服务（Ollama）。可先启动服务后再运行。")
 
     _print_welcome()
 

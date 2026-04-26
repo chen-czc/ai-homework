@@ -31,20 +31,30 @@ logger = logging.getLogger(__name__)
 @dataclass
 class LLMConfig:
     """Configuration for LLM client.
-    （集中管理大模型调用的核心参数）
+    （集中管理大模型调用的核心参数。base_url 和 model 为必填项。）
+
+    本地 Ollama 示例：
+        LLMConfig(base_url=”http://localhost:11434/v1”, model=”qwen3:8b”)
+
+    远程 API 示例：
+        LLMConfig(base_url=”https://open.bigmodel.cn/api/anthropic”,
+                  model=”glm-5”, api_key=”your-key”)
     """
-    # API 基础地址：远程（如智谱）或本地（Ollama）
-    base_url: str = "http://localhost:11434/v1"
+    # ===== 必填项 =====
+    # API 基础地址
+    base_url: str
     # 指定使用的模型名称
-    model: str = "qwen3.5-moe-128k:35b"
-    # 远程 API Key，本地 Ollama 留 None 即可
+    model: str
+
+    # ===== 可选项 =====
+    # 远程 API Key；为 None 时视为本地 Ollama，非 None 时视为远程 API
     api_key: Optional[str] = None
-    # 请求超时时间，处理翻译和润色时耗时较长，设置为 10 分钟（600秒）
-    timeout: int = 600  # seconds
-    # 请求失败（如网络抖动）时的最大重试次数
+    # 请求超时时间（秒）
+    timeout: int = 600
+    # 请求失败时的最大重试次数
     max_retries: int = 3
-    # 重试的初始延迟时间（会配合下面的”指数退避”机制使用）
-    retry_delay: float = 2.0  # seconds
+    # 重试的初始延迟时间（指数退避）
+    retry_delay: float = 2.0
 
 
 class LLMClient:
@@ -52,8 +62,8 @@ class LLMClient:
     （核心通信类）
     """
 
-    def __init__(self, config: Optional[LLMConfig] = None):
-        self.config = config or LLMConfig()
+    def __init__(self, config: LLMConfig):
+        self.config = config
         # 亮点：使用 requests.Session() 而不是 requests.post()。
         # Session 可以复用底层的 TCP 连接，在进行逐段翻译（密集请求）时能显著提升网络通信速度
         self.session = requests.Session()
@@ -246,58 +256,78 @@ class LLMClient:
 
     def check_connection(self) -> bool:
         """Check if the LLM server is reachable.
-        （健康检查：兼容本地 Ollama 和远程 API）
+        （健康检查：根据 api_key 是否存在自动选择检测策略）
         """
-        try:
-            # 优先尝试本地 Ollama 的 /api/tags 端点
-            ollama_url = f"{self.config.base_url.replace('/v1', '')}/api/tags"
-            response = self.session.get(ollama_url, timeout=5)
-            response.raise_for_status()
-            logger.debug("LLM server connection check (Ollama): OK")
-            return True
-        except Exception:
-            pass
-
-        try:
-            # 回退：尝试 OpenAI 兼容的 /v1/models 端点（适用于远程 API）
-            models_url = f"{self.config.base_url}/models"
-            response = self.session.get(models_url, timeout=5)
-            response.raise_for_status()
-            logger.debug("LLM server connection check (Remote API): OK")
-            return True
-        except Exception as e:
-            logger.warning(f"LLM server connection check failed: {e}")
-            return False
+        if self.config.api_key:
+            # 远程 API：检查 OpenAI 兼容的 /models 端点
+            return self._check_remote()
+        else:
+            # 本地 Ollama：检查 Ollama 原生的 /api/tags 端点
+            return self._check_ollama()
 
     def get_available_models(self) -> List[str]:
         """Get list of available models from the server.
-        （获取可用模型列表：兼容本地 Ollama 和远程 API）
+        （获取可用模型列表：根据 api_key 是否存在自动选择查询策略）
         """
-        # 1) 尝试本地 Ollama 的 /api/tags 端点
+        if self.config.api_key:
+            return self._get_remote_models()
+        else:
+            return self._get_ollama_models()
+
+    # ------------------------------------------------------------------
+    # 本地 Ollama 私有方法
+    # ------------------------------------------------------------------
+
+    def _check_ollama(self) -> bool:
+        """检查本地 Ollama 服务是否存活。"""
         try:
-            response = self.session.get(
-                f"{self.config.base_url.replace('/v1', '')}/api/tags",
-                timeout=5,
-            )
+            url = f"{self.config.base_url.replace('/v1', '')}/api/tags"
+            response = self.session.get(url, timeout=5)
+            response.raise_for_status()
+            logger.debug("Ollama connection check: OK")
+            return True
+        except Exception as e:
+            logger.warning(f"Ollama connection check failed: {e}")
+            return False
+
+    def _get_ollama_models(self) -> List[str]:
+        """获取本地 Ollama 已拉取的模型列表。"""
+        try:
+            url = f"{self.config.base_url.replace('/v1', '')}/api/tags"
+            response = self.session.get(url, timeout=5)
             response.raise_for_status()
             data = response.json()
-            models = [m['name'] for m in data.get('models', [])]
-            if models:
-                return models
-        except Exception:
-            pass
+            return [m['name'] for m in data.get('models', [])]
+        except Exception as e:
+            logger.warning(f"Failed to get Ollama models: {e}")
+            return []
 
-        # 2) 回退到 OpenAI 兼容的 /v1/models 端点
+    # ------------------------------------------------------------------
+    # 远程 API 私有方法
+    # ------------------------------------------------------------------
+
+    def _check_remote(self) -> bool:
+        """检查远程 API 是否可达。"""
         try:
-            response = self.session.get(
-                f"{self.config.base_url}/models",
-                timeout=5,
-            )
+            url = f"{self.config.base_url}/models"
+            response = self.session.get(url, timeout=10)
+            response.raise_for_status()
+            logger.debug("Remote API connection check: OK")
+            return True
+        except Exception as e:
+            logger.warning(f"Remote API connection check failed: {e}")
+            return False
+
+    def _get_remote_models(self) -> List[str]:
+        """获取远程 API 可用模型列表。"""
+        try:
+            url = f"{self.config.base_url}/models"
+            response = self.session.get(url, timeout=10)
             response.raise_for_status()
             data = response.json()
             # OpenAI 格式：{"data": [{"id": "model-name", ...}]}
             models = [m.get('id', m.get('name', '')) for m in data.get('data', [])]
             return [m for m in models if m]
         except Exception as e:
-            logger.warning(f"Failed to get available models: {e}")
+            logger.warning(f"Failed to get remote models: {e}")
             return []

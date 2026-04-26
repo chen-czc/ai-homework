@@ -128,7 +128,7 @@ class WorkspaceManager:
             }
             self._ledger.append(paper_info)
 
-        logger.info(f"Scanned workspace: {len(self._ledger)} unique papers found")
+        # logger.info(f"Scanned workspace: {len(self._ledger)} unique papers found")
 
     def _extract_paper_id(self, filename: str) -> str:
         """Extract paper ID from source filename.
