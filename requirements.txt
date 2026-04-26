@@ -1,3 +1,14 @@
+# =========================
+# Core runtime dependencies
+# =========================
+# HTTP client for LLM/OpenAI-compatible API calls
 requests>=2.31.0
+
+# TeX -> text/markdown parsing (used by parser_engine for TeX workflow)
 pylatexenc>=2.10
-tqdm
+
+# Progress bar (used in translation pipeline)
+tqdm>=4.66.0
+
+# PDF text extraction (used by agent_framework pdf_parse skill)
+pypdf>=4.0.0

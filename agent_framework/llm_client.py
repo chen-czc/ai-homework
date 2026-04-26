@@ -33,15 +33,17 @@ class LLMConfig:
     """Configuration for LLM client.
     （集中管理大模型调用的核心参数）
     """
-    # 默认调用本地 Ollama 暴露的 v1 接口
+    # API 基础地址：远程（如智谱）或本地（Ollama）
     base_url: str = "http://localhost:11434/v1"
     # 指定使用的模型名称
     model: str = "qwen3.5-moe-128k:35b"
+    # 远程 API Key，本地 Ollama 留 None 即可
+    api_key: Optional[str] = None
     # 请求超时时间，处理翻译和润色时耗时较长，设置为 10 分钟（600秒）
     timeout: int = 600  # seconds
     # 请求失败（如网络抖动）时的最大重试次数
     max_retries: int = 3
-    # 重试的初始延迟时间（会配合下面的“指数退避”机制使用）
+    # 重试的初始延迟时间（会配合下面的”指数退避”机制使用）
     retry_delay: float = 2.0  # seconds
 
 
@@ -55,6 +57,9 @@ class LLMClient:
         # 亮点：使用 requests.Session() 而不是 requests.post()。
         # Session 可以复用底层的 TCP 连接，在进行逐段翻译（密集请求）时能显著提升网络通信速度
         self.session = requests.Session()
+        # 远程 API 需要认证头；本地 Ollama 无需 api_key，跳过即可
+        if self.config.api_key:
+            self.session.headers["Authorization"] = f"Bearer {self.config.api_key}"
         logger.info(f"Initialized LLM client: {self.config.model} @ {self.config.base_url}")
 
     def _record_dialogue(self, action_type: str, messages: List[Dict[str, str]], response: str):
@@ -100,13 +105,17 @@ class LLMClient:
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
         max_tokens: Optional[int] = None,
+        model: Optional[str] = None,
     ) -> str:
         """Send a chat completion request to the LLM.
         （底层的通用发包函数，内置了超时处理和重试机制）
         """
         # 按照 OpenAI /v1/chat/completions 的标准格式组装 payload
         payload = {
-            "model": self.config.model,
+            # 支持调用方按场景覆盖模型：
+            # - 不传 model: 使用默认模型 self.config.model
+            # - 传入 model: 使用指定模型（例如 planner/chat/skill 各自不同模型）
+            "model": model or self.config.model,
             "messages": messages,
             "temperature": temperature,
         }
@@ -150,7 +159,13 @@ class LLMClient:
         logger.error(f"All LLM request retries exhausted: {last_error}")
         raise last_error or requests.RequestException("LLM request failed")
 
-    def translate(self, text: str, context: Optional[Dict[str, str]] = None, glossary: str = "") -> str:
+    def translate(
+        self,
+        text: str,
+        context: Optional[Dict[str, str]] = None,
+        glossary: str = "",
+        model: Optional[str] = None,
+    ) -> str:
         """Translate text using the LLM.
         （核心翻译方法）
         """
@@ -182,12 +197,12 @@ class LLMClient:
         ]
 
         # 翻译需要高度严谨，将温度值（temperature）调低至 0.3，限制其发散思维
-        response = self.chat(messages, temperature=0.3)
+        response = self.chat(messages, temperature=0.3, model=model)
         # 拦截并记录对话日志
         self._record_dialogue("translate", messages, response)
         return response
 
-    def polish(self, zh_text: str) -> str:
+    def polish(self, zh_text: str, model: Optional[str] = None) -> str:
         """Polish the translated text and remove AI meta-conversations.
         （核心润色方法）
         """
@@ -206,12 +221,12 @@ class LLMClient:
         ]
         
         # 润色相当于一定程度的“重写”，需要赋予大模型一点创造力，因此温度值设为 0.4
-        response = self.chat(messages, temperature=0.4)
+        response = self.chat(messages, temperature=0.4, model=model)
         # 拦截并记录对话日志
         self._record_dialogue("polish", messages, response)
         return response
     
-    def summarize(self, text: str) -> str:
+    def summarize(self, text: str, model: Optional[str] = None) -> str:
         """Summarize text using the LLM.
         （文本总结摘要方法）
         """
@@ -224,24 +239,31 @@ class LLMClient:
         ]
         
         # 摘要需要一定的概括重组能力，temperature 设置为 0.5
-        response = self.chat(messages, temperature=0.5)
+        response = self.chat(messages, temperature=0.5, model=model)
         # 拦截并记录对话日志
         self._record_dialogue("summarize", messages, response)
         return response
 
     def check_connection(self) -> bool:
         """Check if the LLM server is reachable.
-        （健康检查：验证 Ollama 服务端是否存活并可访问）
+        （健康检查：兼容本地 Ollama 和远程 API）
         """
         try:
-            # 细节：Ollama 的状态接口并不是标准的 OpenAI /v1 接口，而是它自带的 /api/tags
-            # 因此这里用 .replace('/v1', '') 移除 OpenAI 兼容路由的后缀，访问 Ollama 的原生 API
-            response = self.session.get(
-                f"{self.config.base_url.replace('/v1', '')}/api/tags",
-                timeout=5,
-            )
+            # 优先尝试本地 Ollama 的 /api/tags 端点
+            ollama_url = f"{self.config.base_url.replace('/v1', '')}/api/tags"
+            response = self.session.get(ollama_url, timeout=5)
             response.raise_for_status()
-            logger.debug("LLM server connection check: OK")
+            logger.debug("LLM server connection check (Ollama): OK")
+            return True
+        except Exception:
+            pass
+
+        try:
+            # 回退：尝试 OpenAI 兼容的 /v1/models 端点（适用于远程 API）
+            models_url = f"{self.config.base_url}/models"
+            response = self.session.get(models_url, timeout=5)
+            response.raise_for_status()
+            logger.debug("LLM server connection check (Remote API): OK")
             return True
         except Exception as e:
             logger.warning(f"LLM server connection check failed: {e}")
@@ -249,8 +271,9 @@ class LLMClient:
 
     def get_available_models(self) -> List[str]:
         """Get list of available models from the server.
-        （获取当前 Ollama 服务器上已经拉取的所有模型列表）
+        （获取可用模型列表：兼容本地 Ollama 和远程 API）
         """
+        # 1) 尝试本地 Ollama 的 /api/tags 端点
         try:
             response = self.session.get(
                 f"{self.config.base_url.replace('/v1', '')}/api/tags",
@@ -259,7 +282,22 @@ class LLMClient:
             response.raise_for_status()
             data = response.json()
             models = [m['name'] for m in data.get('models', [])]
-            return models
+            if models:
+                return models
+        except Exception:
+            pass
+
+        # 2) 回退到 OpenAI 兼容的 /v1/models 端点
+        try:
+            response = self.session.get(
+                f"{self.config.base_url}/models",
+                timeout=5,
+            )
+            response.raise_for_status()
+            data = response.json()
+            # OpenAI 格式：{"data": [{"id": "model-name", ...}]}
+            models = [m.get('id', m.get('name', '')) for m in data.get('data', [])]
+            return [m for m in models if m]
         except Exception as e:
             logger.warning(f"Failed to get available models: {e}")
             return []
