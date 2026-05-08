@@ -73,17 +73,17 @@ class SummarizeSkill(BaseSkill):
         return SkillResult(success=success, failed=failed, data={"summary_paths": summary_paths})
 
     def _read_best_available_text(self, context: SkillContext, paper_id: str) -> str:
-        """读取摘要输入文本，优先中文，其次英文。"""
-        zh_path = context.workspace_manager.get_zh_md_path(paper_id)
-        zh_text = context.workspace_manager.read_file(zh_path)
-        if zh_text:
-            return zh_text
 
+        """读取摘要输入文本，优先英文，其次中文。"""
         en_path = context.workspace_manager.get_en_md_path(paper_id)
         en_text = context.workspace_manager.read_file(en_path)
         if en_text:
             return en_text
 
+        zh_path = context.workspace_manager.get_zh_md_path(paper_id)
+        zh_text = context.workspace_manager.read_file(zh_path)
+        if zh_text:
+            return zh_text
         raise FileNotFoundError(f"No readable content for {paper_id}: expected {zh_path} or {en_path}")
 
     def _chunk_text(self, text: str, chunk_size: int) -> List[str]:

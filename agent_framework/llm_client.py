@@ -72,43 +72,47 @@ class LLMClient:
             self.session.headers["Authorization"] = f"Bearer {self.config.api_key}"
         logger.info(f"Initialized LLM client: {self.config.model} @ {self.config.base_url}")
 
-    def _record_dialogue(self, action_type: str, messages: List[Dict[str, str]], response: str):
-        """
-        （内部辅助方法：记录对话日志。按任务类型和日期存入文件，如 translate_20260411.log）
-        """
-        # 如果宏开关关闭，直接跳过
+    def _log_request(self, messages: List[Dict[str, str]], model: str) -> None:
+        """请求前记录：写入发送时间、模型和 prompt，便于判断程序是否在调用 LLM。"""
         if not ENABLE_DIALOGUE_RECORDING:
             return
-
         try:
-            # 确保主日志目录存在 (llm_dialogue_logs)
             os.makedirs(LOG_BASE_DIR, exist_ok=True)
-
-            # 获取当前日期和时间
             now = datetime.now()
-            current_date = now.strftime("%Y%m%d")
-            current_time = now.strftime("%Y-%m-%d %H:%M:%S")
-
-            # 构建日志文件名：如 translate_20260411.log
-            log_file_name = f"{action_type}_{current_date}.log"
-            log_file_path = os.path.join(LOG_BASE_DIR, log_file_name)
-
-            # 以追加模式(a)写入日志。如果文件不存在会自动创建，存在则在末尾追加
-            with open(log_file_path, "a", encoding="utf-8") as f:
-                f.write(f"[{current_time}]\n")
-                f.write("[Prompt]\n")
-                
-                # 遍历拼接所有的上下文消息
+            log_path = os.path.join(LOG_BASE_DIR, f"chat_{now.strftime('%Y%m%d')}.log")
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write(f"[{now.strftime('%Y-%m-%d %H:%M:%S')}] >>> Request (model={model})\n")
                 for msg in messages:
-                    f.write(f"<Role: {msg['role'].upper()} >\n{msg['content']}\n")
-                
-                f.write("\n[Response]\n")
-                f.write(f"{response}\n")
-                f.write("="*60 + "\n\n")
-                
+                    f.write(f"<Role: {msg['role'].upper()}>\n{msg['content']}\n")
+                f.write("\n")  # 请求和响应之间空一行，等待响应写入
         except Exception as e:
-            # 容错：写日志失败不应影响主业务流程
-            logger.error(f"Failed to record dialogue log: {e}")
+            logger.error(f"Failed to log request: {e}")
+
+    def _log_response(self, response: str) -> None:
+        """响应后记录：写入 LLM 返回内容。"""
+        if not ENABLE_DIALOGUE_RECORDING:
+            return
+        try:
+            now = datetime.now()
+            log_path = os.path.join(LOG_BASE_DIR, f"chat_{now.strftime('%Y%m%d')}.log")
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write(f"[{now.strftime('%Y-%m-%d %H:%M:%S')}] <<< Response:\n{response}\n")
+                f.write("=" * 60 + "\n\n")
+        except Exception as e:
+            logger.error(f"Failed to log response: {e}")
+
+    def _log_error(self, error: str) -> None:
+        """失败记录：写入错误信息。"""
+        if not ENABLE_DIALOGUE_RECORDING:
+            return
+        try:
+            now = datetime.now()
+            log_path = os.path.join(LOG_BASE_DIR, f"chat_{now.strftime('%Y%m%d')}.log")
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write(f"[{now.strftime('%Y-%m-%d %H:%M:%S')}] !!! Error: {error}\n")
+                f.write("=" * 60 + "\n\n")
+        except Exception as e:
+            logger.error(f"Failed to log error: {e}")
 
     def chat(
         self,
@@ -133,6 +137,10 @@ class LLMClient:
             payload["max_tokens"] = max_tokens
 
         last_error = None
+        actual_model = model or self.config.model
+
+        # 请求前记录 prompt，确认程序正在调用 LLM
+        self._log_request(messages, actual_model)
 
         # 进入重试循环，最多尝试 max_retries 次
         for attempt in range(self.config.max_retries):
@@ -144,19 +152,23 @@ class LLMClient:
                 )
                 # 如果 HTTP 状态码不是 200 左右，主动抛出异常
                 response.raise_for_status()
-                
+
                 # 解析返回的 JSON 并提取大模型的文本回复
                 result = response.json()
                 content = result['choices'][0]['message']['content']
+                # 响应后记录
+                self._log_response(content)
                 return content
 
             except requests.Timeout as e:
                 # 捕获大模型推理超时的情况
                 last_error = e
+                self._log_error(f"Timeout (attempt {attempt + 1}/{self.config.max_retries})")
                 logger.warning(f"LLM request timeout (attempt {attempt + 1}/{self.config.max_retries})")
             except requests.RequestException as e:
                 # 捕获其他网络错误（如本地 Ollama 没启动、拒绝连接等）
                 last_error = e
+                self._log_error(f"RequestException: {e} (attempt {attempt + 1}/{self.config.max_retries})")
                 logger.warning(f"LLM request failed (attempt {attempt + 1}/{self.config.max_retries}): {e}")
 
             # 亮点：指数退避重试策略 (Exponential Backoff)
@@ -166,6 +178,7 @@ class LLMClient:
                 time.sleep(delay)
 
         # 所有重试耗尽，抛出最终的异常给上层处理
+        self._log_error(f"All retries exhausted: {last_error}")
         logger.error(f"All LLM request retries exhausted: {last_error}")
         raise last_error or requests.RequestException("LLM request failed")
 
@@ -208,8 +221,6 @@ class LLMClient:
 
         # 翻译需要高度严谨，将温度值（temperature）调低至 0.3，限制其发散思维
         response = self.chat(messages, temperature=0.3, model=model)
-        # 拦截并记录对话日志
-        self._record_dialogue("translate", messages, response)
         return response
 
     def polish(self, zh_text: str, model: Optional[str] = None) -> str:
@@ -230,10 +241,8 @@ class LLMClient:
             {"role": "user", "content": zh_text},
         ]
         
-        # 润色相当于一定程度的“重写”，需要赋予大模型一点创造力，因此温度值设为 0.4
+        # 润色相当于一定程度的”重写”，需要赋予大模型一点创造力，因此温度值设为 0.4
         response = self.chat(messages, temperature=0.4, model=model)
-        # 拦截并记录对话日志
-        self._record_dialogue("polish", messages, response)
         return response
     
     def summarize(self, text: str, model: Optional[str] = None) -> str:
@@ -250,8 +259,6 @@ class LLMClient:
         
         # 摘要需要一定的概括重组能力，temperature 设置为 0.5
         response = self.chat(messages, temperature=0.5, model=model)
-        # 拦截并记录对话日志
-        self._record_dialogue("summarize", messages, response)
         return response
 
     def check_connection(self) -> bool:
