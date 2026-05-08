@@ -31,3 +31,6 @@ Thumbs.db
 
 # LOG
 llm_dialogue_logs
+
+# Config (contains API keys)
+config.json

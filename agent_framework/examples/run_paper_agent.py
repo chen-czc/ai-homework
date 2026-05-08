@@ -8,10 +8,12 @@
 5) 若无可用技能，则回退到通用 LLM 对话。
 """
 
+import json
 import logging
+from pathlib import Path
 from typing import Dict, Any
 
-from agent_framework import IntentRouter, ModelSelector, ResearchPaperAgent, RouteDecision
+from agent_framework import ConversationMemory, IntentRouter, ModelSelector, ResearchPaperAgent, RouteDecision
 from agent_framework.llm_client import LLMClient, LLMConfig
 from agent_framework.workspace_manager import WorkspaceManager
 
@@ -27,6 +29,29 @@ def _print_welcome() -> None:
     print("输入 `exit` 退出。\n")
 
 
+def _summarize_skill_result(result: dict, user_text: str) -> str:
+    """将技能执行结果压缩为一段简短描述，作为记忆中的 assistant 回复。"""
+    pipeline = result.get("pipeline", [])
+    log = result.get("execution_log", [])
+    payload = result.get("payload", {})
+
+    parts = [f"已执行: {' → '.join(pipeline)}"]
+    for item in log:
+        skill = item.get("skill", "")
+        ok = item.get("success", [])
+        if ok:
+            parts.append(f"  {skill}: 成功 {ok}")
+
+    outputs = {**payload.get("parsed_paths", {}), **payload.get("zh_paths", {}),
+               **payload.get("summary_paths", {})}
+    if payload.get("comparison_path"):
+        parts.append(f"  对比报告: {payload['comparison_path']}")
+    for pid, path in outputs.items():
+        parts.append(f"  {pid} → {path}")
+
+    return "\n".join(parts)
+
+
 def _build_model_selector() -> ModelSelector:
     """构建模型路由策略。
 
@@ -40,7 +65,7 @@ def _build_model_selector() -> ModelSelector:
         chat_model="glm-5",
         default_skill_model="glm-5",
         skill_model_map={
-            "translate": "glm-5",
+            "translate": "glm-4-flash",
             "summarize": "glm-5",
             "compare": "glm-5",
             "pdf_parse": "glm-5",
@@ -68,20 +93,30 @@ def _render_pipeline_result(result: Dict[str, Any]) -> None:
     print()
 
 
-def _chat_fallback(llm_client: LLMClient, model_selector: ModelSelector, user_text: str, reason: str) -> None:
-    """当没有匹配技能时，回退到通用对话模型。"""
+def _chat_fallback(
+    llm_client: LLMClient,
+    model_selector: ModelSelector,
+    user_text: str,
+    reason: str,
+    memory: ConversationMemory | None = None,
+) -> str:
+    """当没有匹配技能时，回退到通用对话模型。返回助手回复文本。"""
     system_prompt = (
         "你是论文助手。当前没有匹配到可执行技能时，请直接回答用户问题。"
         "回答要求：简洁、准确、对论文任务友好。"
     )
     if reason:
         system_prompt += f"\n附加上下文：未进入技能流原因={reason}"
+
+    context_msgs = memory.get_context_messages() if memory else []
     messages = [
         {"role": "system", "content": system_prompt},
+        *context_msgs,
         {"role": "user", "content": user_text},
     ]
     answer = llm_client.chat(messages, temperature=0.5, model=model_selector.get_model_for_chat())
     print(f"\n[ChatFallback] {answer}\n")
+    return answer
 
 
 def main():
@@ -91,20 +126,15 @@ def main():
     # 1) 初始化基础设施（工作区 + LLM 客户端）
     workspace_manager = WorkspaceManager("papers")
 
-    # ===== LLM 配置（二选一，取消对应注释即可）=====
+    # ===== 从配置文件读取 LLM 配置 =====
+    with open(Path(__file__).resolve().parents[2] / "config.json", "r", encoding="utf-8") as f:
+        cfg = json.load(f)
 
-    # 方案 A：本地 Ollama（api_key 留 None）
-    # llm_config = LLMConfig(
-    #     base_url="http://localhost:11434/v1",
-    #     model="glm-5",
-    # )
-
-    # 方案 B：远程 API（填写 api_key）
     llm_config = LLMConfig(
-        base_url="https://open.bigmodel.cn/api/coding/paas/v4",
-        model="glm-5",
-        api_key="",  # TODO: 填入你的 API Key
-        timeout=1200,
+        base_url=cfg["base_url"],
+        model=cfg["model"],
+        api_key=cfg.get("api_key"),
+        timeout=cfg.get("timeout", 600),
     )
 
     llm_client = LLMClient(llm_config)
@@ -133,9 +163,17 @@ def main():
         logger=logger,
     )
 
+    # 5) 初始化对话记忆（自动从 llm_dialogue_logs/memory_state.json 加载历史）
+    memory = ConversationMemory(
+        llm_client=llm_client,
+        persist_dir="llm_dialogue_logs",
+        max_recent_rounds=10,
+        compress_model=model_selector.get_model_for_chat(),
+    )
+
     _print_welcome()
 
-    # 5) 主循环：随机输入 -> 路由 -> 执行/回退
+    # 6) 主循环：随机输入 -> 路由 -> 执行/回退 -> 记录记忆
     while True:
         user_text = input("用户> ").strip()
         if user_text.lower() in {"exit", "quit", "q"}:
@@ -148,20 +186,23 @@ def main():
 
         # 没有可用技能时：回退到通用对话模型
         if decision.mode != "skills":
-            _chat_fallback(llm_client, model_selector, user_text, decision.reason)
+            answer = _chat_fallback(llm_client, model_selector, user_text, decision.reason, memory=memory)
+            memory.add_round(user_text, answer)
             continue
 
         # skills 模式下必须有论文 ID；没有就回退对话说明
         if not decision.paper_ids:
-            _chat_fallback(
+            answer = _chat_fallback(
                 llm_client,
                 model_selector,
                 user_text,
                 reason="skills_selected_but_no_paper_ids",
+                memory=memory,
             )
+            memory.add_round(user_text, answer)
             continue
 
-        # 6) 按动态 pipeline 执行技能
+        # 7) 按动态 pipeline 执行技能
         result = agent.run_pipeline(
             paper_ids=decision.paper_ids,
             pipeline=decision.pipeline,
@@ -172,6 +213,10 @@ def main():
             },
         )
         _render_pipeline_result(result)
+
+        # 记录本轮交互到记忆
+        assistant_summary = _summarize_skill_result(result, user_text)
+        memory.add_round(user_text, assistant_summary)
 
 
 if __name__ == "__main__":
