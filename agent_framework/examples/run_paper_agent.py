@@ -61,14 +61,14 @@ def _build_model_selector() -> ModelSelector:
     - skill_model_map: 各技能执行模型
     """
     return ModelSelector(
-        planner_model="glm-5",
-        chat_model="glm-5",
-        default_skill_model="glm-5",
+        planner_model="glm-5.1",
+        chat_model="glm-5.1",
+        default_skill_model="glm-5.1",
         skill_model_map={
-            "translate": "glm-4-flash",
-            "summarize": "glm-5",
-            "compare": "glm-5",
-            "pdf_parse": "glm-5",
+            "translate": "glm-4.7-flash",
+            "summarize": "glm-5.1",
+            "compare": "glm-5.1",
+            "pdf_parse": "glm-5.1",
             # glm-5
             # pdf_parse 主要是本地解析，可不配置模型
         },

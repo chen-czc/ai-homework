@@ -11,7 +11,7 @@ with open(Path(__file__).parent / "config.json", "r", encoding="utf-8") as f:
 
 config = LLMConfig(
     base_url=cfg["base_url"],
-    model=cfg["model"],
+    model="glm-5.1",
     api_key=cfg.get("api_key"),
 )
 
