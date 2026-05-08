@@ -121,7 +121,6 @@ class WorkspaceManager:
                 'has_tex': has_tex,
                 'has_en_md': self._has_file(self.EN_MD_DIR, paper_id, '.md'),
                 'has_zh_md': self._has_file(self.ZH_MD_DIR, paper_id, '.md'),
-                'has_meta': self._has_file(self.JSON_CACHE_DIR, paper_id, '_meta.json'),
                 'has_glossary': self._has_file(self.GLOSSARY_DIR, paper_id, '_glossary.txt'),
                 'has_pdf': self._has_file(self.PDF_DIR, paper_id, '.pdf'),
                 'has_summary': False,  # V0.1: 暂不涉及全篇摘要功能
@@ -176,12 +175,6 @@ class WorkspaceManager:
         """Get the path to the Chinese markdown file."""
         return self.workspace_root / self.ZH_MD_DIR / f"{paper_id}.md"
 
-    def get_meta_cache_path(self, paper_id: str) -> Path:
-        """Get the path to the metadata cache file.
-        （获取断点续传 JSON 缓存文件的路径，如 cache/leWM_meta.json）
-        """
-        return self.workspace_root / self.JSON_CACHE_DIR / f"{paper_id}_meta.json"
-    
     def get_glossary_path(self, paper_id: str) -> Path:
         """Get the path to the glossary file."""
         return self.workspace_root / self.GLOSSARY_DIR / f"{paper_id}_glossary.txt"
@@ -245,27 +238,6 @@ class WorkspaceManager:
         with open(path, 'r', encoding='utf-8') as f:
             return f.read()
 
-    def load_meta_cache(self, paper_id: str) -> Dict[str, str]:
-        """Load metadata cache for a paper.
-        （加载论文的段落翻译缓存字典。字典的 Key 是原文的 Hash，Value 是翻译结果）
-        """
-        cache_path = self.get_meta_cache_path(paper_id)
-        if cache_path.exists():
-            with open(cache_path, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        return {} # 如果不存在缓存文件，返回空字典
-
-    def save_meta_cache(self, paper_id: str, cache: Dict[str, str]):
-        """Save metadata cache for a paper.
-        （将当前的翻译缓存字典序列化落盘，使用缩进方便人类直接审查 JSON 文件）
-        """
-        cache_path = self.get_meta_cache_path(paper_id)
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        
-        # ensure_ascii=False 保证中文字符直接写入，不会变成 \uXXXX，方便人类阅读
-        with open(cache_path, 'w', encoding='utf-8') as f:
-            json.dump(cache, f, ensure_ascii=False, indent=2)
-        logger.debug(f"Saved meta cache: {cache_path}")
 
     def refresh_ledger(self):
         """Rescan the workspace and update the ledger.
