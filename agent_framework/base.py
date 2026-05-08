@@ -5,7 +5,7 @@
 2) `SkillContext`：运行时上下文（统一注入 workspace / llm / logger）；
 3) `BaseSkill`：所有技能必须实现的接口契约。
 
-通过这三个抽象，Agent 可以做到“同一编排器调度不同技能”，
+通过这三个抽象，Agent 可以做到"同一编排器调度不同技能"，
 而不是把 PDF 解析、翻译、总结、对比硬编码在一个大函数里。
 """
 
@@ -22,7 +22,7 @@ class SkillResult:
 
     设计目的：
     - `success`：记录成功处理的 paper_id；
-    - `failed`：记录失败项和错误原因，避免“一个失败导致全部中断”；
+    - `failed`：记录失败项和错误原因，避免"一个失败导致全部中断"；
     - `data`：技能产出的结构化结果（例如路径映射），供后续技能复用。
 
     `data` 是 pipeline 串联的关键：前置技能把结果写入 data，
@@ -38,7 +38,7 @@ class SkillResult:
 class SkillContext:
     """技能执行时共享的运行上下文。
 
-    这里放“稳定基础设施对象”，而不是业务数据：
+    这里放"稳定基础设施对象"，而不是业务数据：
     - workspace_manager：负责读写论文文件与目录
     - llm_client：负责调用大模型
     - logger：负责统一日志输出

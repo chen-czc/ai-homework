@@ -84,6 +84,7 @@ class SummarizeSkill(BaseSkill):
         """
         payload = payload or {}
         active_model = payload.get("_active_model")
+        user_instruction = payload.get("user_instruction", "")
         success: List[str] = []
         failed = []
         summary_paths: Dict[str, str] = {}
@@ -105,16 +106,22 @@ class SummarizeSkill(BaseSkill):
                 for batch in pbar:
                     pbar.set_postfix_str(f"每批{len(batch)}段")
                     batch_text = "\n\n".join(batch)
+                    prompt = SUMMARY_SYSTEM_PROMPT
+                    if user_instruction:
+                        prompt += f"\n\n用户附加要求：{user_instruction}"
                     summary = context.llm_client.summarize(
-                        batch_text, model=active_model, system_prompt=SUMMARY_SYSTEM_PROMPT
+                        batch_text, model=active_model, system_prompt=prompt
                     )
                     batch_summaries.append(summary)
 
                 # 4) 多批时再做一次全局融合摘要
                 if len(batch_summaries) > 1:
                     merged = "\n\n---\n\n".join(batch_summaries)
+                    prompt = SUMMARY_SYSTEM_PROMPT
+                    if user_instruction:
+                        prompt += f"\n\n用户附加要求：{user_instruction}"
                     final_summary = context.llm_client.summarize(
-                        merged, model=active_model, system_prompt=SUMMARY_SYSTEM_PROMPT
+                        merged, model=active_model, system_prompt=prompt
                     )
                 else:
                     final_summary = batch_summaries[0]

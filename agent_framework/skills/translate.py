@@ -51,8 +51,8 @@ class TranslateSkill(BaseSkill):
         - `data["zh_paths"]`: paper_id -> 中文 markdown 路径
         """
         payload = payload or {}
-        # 由编排层注入：当前技能推荐模型（可为空，空则回退 llm_client 默认模型）
         active_model = payload.get("_active_model")
+        user_instruction = payload.get("user_instruction", "")
         success: List[str] = []
         failed = []
         zh_paths: Dict[str, str] = {}
@@ -82,6 +82,7 @@ class TranslateSkill(BaseSkill):
                         context=prev_context,
                         glossary=glossary,
                         model=active_model,
+                        user_instruction=user_instruction,
                     )
                     # 按分隔符拆分回各段
                     zh_paragraphs = [p.strip() for p in zh_batch.split("\n\n---\n\n") if p.strip()]

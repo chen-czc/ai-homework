@@ -38,8 +38,8 @@ class PdfParseSkill(BaseSkill):
         - `data["parsed_paths"]`：paper_id 到 en markdown 路径的映射
         """
         payload = payload or {}
-        # 由编排层注入：本技能推荐模型（可为空，空则使用 llm_client 默认模型）
         active_model = payload.get("_active_model")
+        user_instruction = payload.get("user_instruction", "")
         success: List[str] = []
         failed = []
         parsed_paths: Dict[str, str] = {}
@@ -62,6 +62,7 @@ class PdfParseSkill(BaseSkill):
                     context=context,
                     raw_text=text,
                     model=active_model,
+                    user_instruction=user_instruction,
                 )
 
                 # 4) 写入英文 markdown，供后续 translate/summarize 使用
@@ -104,6 +105,7 @@ class PdfParseSkill(BaseSkill):
         context: SkillContext,
         raw_text: str,
         model: Optional[str],
+        user_instruction: str = "",
     ) -> str:
         """调用 LLM 对 PDF 原始文本做结构化筛选。
 
@@ -111,7 +113,7 @@ class PdfParseSkill(BaseSkill):
         LLM 不可用或返回无效结果时直接抛异常。
         """
         try:
-            result = self._filter_with_llm(context, raw_text, model)
+            result = self._filter_with_llm(context, raw_text, model, user_instruction)
             if not result.strip():
                 raise RuntimeError("LLM 返回空结果")
             return result
@@ -125,18 +127,19 @@ class PdfParseSkill(BaseSkill):
         context: SkillContext,
         raw_text: str,
         model: Optional[str],
+        user_instruction: str = "",
     ) -> str:
         """调用 LLM 对 PDF 原始文本做结构化筛选。"""
+        system_content = (
+            "这是一篇英语论文 PDF 通过 pypdf 解析得到的原始文本。"
+            "请进行结构化筛选：保留标题、摘要和正文，"
+            "去除参考文献、致谢、附录、作者信息、页眉页脚、图表说明等非正文内容。"
+            "以 markdown 格式输出，只输出论文内容，不要输出任何解释。"
+        )
+        if user_instruction:
+            system_content += f"\n\n用户附加要求：{user_instruction}"
         messages = [
-            {
-                "role": "system",
-                "content": (
-                    "这是一篇英语论文 PDF 通过 pypdf 解析得到的原始文本。"
-                    "请进行结构化筛选：保留标题、摘要和正文，"
-                    "去除参考文献、致谢、附录、作者信息、页眉页脚、图表说明等非正文内容。"
-                    "以 markdown 格式输出，只输出论文内容，不要输出任何解释。"
-                ),
-            },
+            {"role": "system", "content": system_content},
             {"role": "user", "content": raw_text},
         ]
         return context.llm_client.chat(messages, temperature=0.0, model=model)

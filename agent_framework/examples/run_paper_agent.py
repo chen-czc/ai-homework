@@ -145,7 +145,7 @@ def main():
         else:
             print("警告：当前无法连接本地 Ollama 服务。请先启动 Ollama 后再运行。")
 
-    # 2) 模型路由配置：支持“规划/对话/技能”使用不同模型
+    # 2) 模型路由配置：支持"规划/对话/技能"使用不同模型
     model_selector = _build_model_selector()
 
     # 3) 初始化执行代理（Executor Agent）
@@ -210,6 +210,7 @@ def main():
                 "_model_selector": model_selector,
                 "user_goal": user_text,
                 "route_reason": decision.reason,
+                "user_instruction": decision.user_instruction,
             },
         )
         _render_pipeline_result(result)

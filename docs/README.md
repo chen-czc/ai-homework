@@ -1,6 +1,6 @@
 # Agent Framework（论文处理 Agent）
 
-`agent_framework` 是“技能可插拔 + pipeline 可编排”的 Agent 框架，不是硬编码脚本。
+`agent_framework` 是"技能可插拔 + pipeline 可编排"的 Agent 框架，不是硬编码脚本。
 
 ## 设计目标
 

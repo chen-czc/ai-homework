@@ -1,9 +1,9 @@
 """论文 Agent 编排器：负责任务调度，不负责具体业务实现。
 
 核心理念：
-- 技能做“单一能力”；
-- Agent 做“流程编排”；
-- payload 做“技能间数据传递”。
+- 技能做"单一能力"；
+- Agent 做"流程编排"；
+- payload 做"技能间数据传递"。
 
 因此这里是一个真正的 Agent orchestration 层，而非硬编码翻译脚本。
 """
@@ -42,7 +42,7 @@ class ResearchPaperAgent:
         )
         # 3) 注册中心可外部传入（便于测试或高级定制），否则使用默认实例
         self.registry = registry or SkillRegistry()
-        # 额外提供一个“技能 -> 模型”静态映射，便于快速配置多模型执行
+        # 额外提供一个"技能 -> 模型"静态映射，便于快速配置多模型执行
         self.skill_model_map = dict(skill_model_map or {})
         # 4) 挂载内置技能
         register_default_skills(self.registry)

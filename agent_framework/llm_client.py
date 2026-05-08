@@ -34,11 +34,11 @@ class LLMConfig:
     （集中管理大模型调用的核心参数。base_url 和 model 为必填项。）
 
     本地 Ollama 示例：
-        LLMConfig(base_url=”http://localhost:11434/v1”, model=”qwen3:8b”)
+        LLMConfig(base_url="http://localhost:11434/v1", model="qwen3:8b")
 
     远程 API 示例：
-        LLMConfig(base_url=”https://open.bigmodel.cn/api/anthropic”,
-                  model=”glm-5”, api_key=”your-key”)
+        LLMConfig(base_url="https://open.bigmodel.cn/api/anthropic",
+                  model="glm-5", api_key="your-key")
     """
     # ===== 必填项 =====
     # API 基础地址
@@ -188,11 +188,12 @@ class LLMClient:
         context: Optional[Dict[str, str]] = None,
         glossary: str = "",
         model: Optional[str] = None,
+        user_instruction: str = "",
     ) -> str:
         """Translate text using the LLM.
         （核心翻译方法）
         """
-        # 系统提示词：确立学术翻译人设，并下达“强制保留英文对照”的绝对指令
+        # 系统提示词：确立学术翻译人设，并下达"强制保留英文对照"的绝对指令
         system_prompt = (
             "You are a professional academic translator. Translate the following English text to Chinese.\n"
             "CRITICAL RULE: For academic terms, algorithms, proper nouns, and key concepts, "
@@ -214,6 +215,9 @@ class LLMClient:
                 "but translate ONLY the new text provided by the user." # 警告大模型不要重复翻译上下文
             )
 
+        if user_instruction:
+            system_prompt += f"\n\n用户附加要求：{user_instruction}"
+
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": text},
@@ -227,7 +231,7 @@ class LLMClient:
         """Polish the translated text and remove AI meta-conversations.
         （核心润色方法）
         """
-        # 系统提示词：确立学术编辑人设，要求润色文字，且严厉禁止输出大模型的“废话”
+        # 系统提示词：确立学术编辑人设，要求润色文字，且严厉禁止输出大模型的"废话"
         system_prompt = (
             "You are an expert academic editor. Your task is to polish the following translated Chinese academic text. "
             "Follow these rules strictly:\n"
@@ -241,7 +245,7 @@ class LLMClient:
             {"role": "user", "content": zh_text},
         ]
         
-        # 润色相当于一定程度的”重写”，需要赋予大模型一点创造力，因此温度值设为 0.4
+        # 润色相当于一定程度的"重写"，需要赋予大模型一点创造力，因此温度值设为 0.4
         response = self.chat(messages, temperature=0.4, model=model)
         return response
     

@@ -44,8 +44,8 @@ class CompareSkill(BaseSkill):
             )
 
         payload = payload or {}
-        # 由编排层注入：当前技能推荐模型
         active_model = payload.get("_active_model")
+        user_instruction = payload.get("user_instruction", "")
         # 从上游 summarize 技能拿路径映射；没有也能回退
         summary_paths = payload.get("summary_paths", {})
 
@@ -63,6 +63,8 @@ class CompareSkill(BaseSkill):
                 "2) 再给出 `核心差异表`（Markdown 表格，包含：研究问题、方法、数据集、实验结果、优势、局限）；\n"
                 "3) 最后给出 `选型建议`，说明分别适合什么场景。"
             )
+            if user_instruction:
+                prompt += f"\n\n用户附加要求：{user_instruction}"
             messages = [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": "\n\n---\n\n".join(comparison_input_parts)},

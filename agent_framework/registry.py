@@ -13,7 +13,7 @@ class SkillRegistry:
     设计意图：
     - 让 Agent 通过字符串名字调度技能，而不是写死 if/else；
     - 便于运行时动态扩展（register 自定义技能）；
-    - 统一“技能是否存在”的检查逻辑。
+    - 统一"技能是否存在"的检查逻辑。
     """
 
     def __init__(self):
@@ -24,7 +24,7 @@ class SkillRegistry:
         """注册技能。
 
         若同名技能重复注册，后者会覆盖前者。
-        这个行为可用于“替换默认实现”为定制实现。
+        这个行为可用于"替换默认实现"为定制实现。
         """
         self._skills[skill.name] = skill
 
