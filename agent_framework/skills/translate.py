@@ -16,7 +16,7 @@ from ..base import BaseSkill, SkillContext, SkillResult
 # 翻译宏配置
 # =====================================================================
 # 每篇论文分几次翻译完成。段落数 = 总段数 / 此值，自动计算
-TRANSLATE_BATCH_COUNT = 3
+TRANSLATE_BATCH_COUNT = 1
 # 提取术语表时，从标题+摘要中截取的前 N 个单词
 GLOSSARY_SAMPLE_WORDS = 1000
 # 额外让 LLM 补充的该领域常见术语数量
