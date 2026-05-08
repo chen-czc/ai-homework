@@ -73,7 +73,11 @@ class IntentRouter:
         self.model_selector = model_selector or ModelSelector()
         self.logger = logger or logging.getLogger(__name__)
 
-    def route(self, user_text: str) -> RouteDecision:
+    def route(
+        self,
+        user_text: str,
+        memory_context: Optional[List[Dict[str, str]]] = None,
+    ) -> RouteDecision:
         """主入口：接收自然语言输入，通过 LLM 输出路由决策。"""
         clean_text = user_text.strip()
         if not clean_text:
@@ -85,7 +89,7 @@ class IntentRouter:
         # 构建论文状态上下文，供 LLM 理解当前工作区情况
         paper_status = self._build_paper_status()
 
-        decision = self._route_by_llm(clean_text, known_paper_ids, paper_status)
+        decision = self._route_by_llm(clean_text, known_paper_ids, paper_status, memory_context)
         return decision
 
     def _route_by_llm(
@@ -93,12 +97,15 @@ class IntentRouter:
         user_text: str,
         known_paper_ids: List[str],
         paper_status: str,
+        memory_context: Optional[List[Dict[str, str]]] = None,
     ) -> RouteDecision:
         """通过 LLM 一次性完成意图识别和 pipeline 编排。"""
         system_prompt = self._build_planner_prompt(known_paper_ids, paper_status)
 
+        context_msgs = memory_context or []
         messages = [
             {"role": "system", "content": system_prompt},
+            *context_msgs,
             {"role": "user", "content": user_text},
         ]
 

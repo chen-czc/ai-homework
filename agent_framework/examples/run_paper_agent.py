@@ -182,42 +182,49 @@ def main():
         if not user_text:
             continue
 
-        decision: RouteDecision = router.route(user_text)
+        try:
+            decision: RouteDecision = router.route(user_text, memory_context=memory.get_context_messages())
 
-        # 没有可用技能时：回退到通用对话模型
-        if decision.mode != "skills":
-            answer = _chat_fallback(llm_client, model_selector, user_text, decision.reason, memory=memory)
-            memory.add_round(user_text, answer)
-            continue
+            # 没有可用技能时：回退到通用对话模型
+            if decision.mode != "skills":
+                answer = _chat_fallback(llm_client, model_selector, user_text, decision.reason, memory=memory)
+                memory.add_round(user_text, answer)
+                continue
 
-        # skills 模式下必须有论文 ID；没有就回退对话说明
-        if not decision.paper_ids:
-            answer = _chat_fallback(
-                llm_client,
-                model_selector,
-                user_text,
-                reason="skills_selected_but_no_paper_ids",
-                memory=memory,
+            # skills 模式下必须有论文 ID；没有就回退对话说明
+            if not decision.paper_ids:
+                answer = _chat_fallback(
+                    llm_client,
+                    model_selector,
+                    user_text,
+                    reason="skills_selected_but_no_paper_ids",
+                    memory=memory,
+                )
+                memory.add_round(user_text, answer)
+                continue
+
+            # 7) 按动态 pipeline 执行技能
+            result = agent.run_pipeline(
+                paper_ids=decision.paper_ids,
+                pipeline=decision.pipeline,
+                initial_payload={
+                    "_model_selector": model_selector,
+                    "user_goal": user_text,
+                    "route_reason": decision.reason,
+                    "user_instruction": decision.user_instruction,
+                },
             )
-            memory.add_round(user_text, answer)
-            continue
+            _render_pipeline_result(result)
 
-        # 7) 按动态 pipeline 执行技能
-        result = agent.run_pipeline(
-            paper_ids=decision.paper_ids,
-            pipeline=decision.pipeline,
-            initial_payload={
-                "_model_selector": model_selector,
-                "user_goal": user_text,
-                "route_reason": decision.reason,
-                "user_instruction": decision.user_instruction,
-            },
-        )
-        _render_pipeline_result(result)
+            # 记录本轮交互到记忆
+            assistant_summary = _summarize_skill_result(result, user_text)
+            memory.add_round(user_text, assistant_summary)
 
-        # 记录本轮交互到记忆
-        assistant_summary = _summarize_skill_result(result, user_text)
-        memory.add_round(user_text, assistant_summary)
+        except KeyboardInterrupt:
+            print("\n已退出。")
+            break
+        except Exception as exc:
+            print(f"\n[错误] {exc}\n请重试或输入 exit 退出。\n")
 
 
 if __name__ == "__main__":

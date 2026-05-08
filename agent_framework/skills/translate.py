@@ -86,9 +86,14 @@ class TranslateSkill(BaseSkill):
                     )
                     # 按分隔符拆分回各段
                     zh_paragraphs = [p.strip() for p in zh_batch.split("\n\n---\n\n") if p.strip()]
-                    # 若 LLM 未按预期拆分（返回整体），则整体作为一段
+                    # 分隔符不匹配时：匹配到的保留，多余内容作为最后一段
                     if len(zh_paragraphs) != len(batch):
-                        zh_paragraphs = [zh_batch.strip()]
+                        context.logger.warning(
+                            f"分隔符不匹配: 期望 {len(batch)} 段, 得到 {len(zh_paragraphs)} 段, "
+                            "将按最大匹配保留内容"
+                        )
+                        if not zh_paragraphs:
+                            zh_paragraphs = [zh_batch.strip()]
 
                     translated.extend(zh_paragraphs)
                     # 用本批次最后一段作为下批次的滑动上下文
