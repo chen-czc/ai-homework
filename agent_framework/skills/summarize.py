@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 from tqdm import tqdm
 
 from ..base import BaseSkill, SkillContext, SkillResult
+from ..utils import split_into_batches
 
 # =====================================================================
 # 总结宏配置
@@ -97,20 +98,24 @@ class SummarizeSkill(BaseSkill):
                 # 2) 按段落分割
                 paragraphs = [p.strip() for p in content.split("\n\n") if p.strip()]
                 # 3) 分批摘要
-                batches = self._split_into_batches(paragraphs, SUMMARY_BATCH_COUNT)
+                batches = split_into_batches(paragraphs, SUMMARY_BATCH_COUNT)
 
                 batch_summaries: List[str] = []
                 pbar = tqdm(batches, desc=f"{paper_id} 总结", unit="batch")
                 for batch in pbar:
                     pbar.set_postfix_str(f"每批{len(batch)}段")
                     batch_text = "\n\n".join(batch)
-                    summary = context.llm_client.summarize(batch_text, model=active_model)
+                    summary = context.llm_client.summarize(
+                        batch_text, model=active_model, system_prompt=SUMMARY_SYSTEM_PROMPT
+                    )
                     batch_summaries.append(summary)
 
                 # 4) 多批时再做一次全局融合摘要
                 if len(batch_summaries) > 1:
                     merged = "\n\n---\n\n".join(batch_summaries)
-                    final_summary = context.llm_client.summarize(merged, model=active_model)
+                    final_summary = context.llm_client.summarize(
+                        merged, model=active_model, system_prompt=SUMMARY_SYSTEM_PROMPT
+                    )
                 else:
                     final_summary = batch_summaries[0]
 
@@ -136,23 +141,3 @@ class SummarizeSkill(BaseSkill):
         if en_text:
             return en_text
         raise FileNotFoundError(f"No readable content for {paper_id}: expected {zh_path} or {en_path}")
-
-    @staticmethod
-    def _split_into_batches(paragraphs: List[str], num_batches: int) -> List[List[str]]:
-        """将段落列表均匀分成 num_batches 批。
-
-        例：10 段分 3 批 -> [4段, 3段, 3段]
-        """
-        n = len(paragraphs)
-        if num_batches <= 0 or n == 0:
-            return [paragraphs] if paragraphs else []
-        num_batches = min(num_batches, n)
-        batch_size = n // num_batches
-        remainder = n % num_batches
-        batches: List[List[str]] = []
-        idx = 0
-        for i in range(num_batches):
-            size = batch_size + (1 if i < remainder else 0)
-            batches.append(paragraphs[idx:idx + size])
-            idx += size
-        return batches

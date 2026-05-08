@@ -245,14 +245,22 @@ class LLMClient:
         response = self.chat(messages, temperature=0.4, model=model)
         return response
     
-    def summarize(self, text: str, model: Optional[str] = None) -> str:
+    def summarize(
+        self,
+        text: str,
+        model: Optional[str] = None,
+        system_prompt: Optional[str] = None,
+    ) -> str:
         """Summarize text using the LLM.
-        （文本总结摘要方法，输出结构化 Markdown 格式）
+        （文本总结摘要方法）
         """
-        from .skills.summarize import SUMMARY_SYSTEM_PROMPT
-
+        if system_prompt is None:
+            system_prompt = (
+                "You are an academic researcher. "
+                "Provide a concise and accurate summary of the following text in Chinese."
+            )
         messages = [
-            {"role": "system", "content": SUMMARY_SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": text},
         ]
 

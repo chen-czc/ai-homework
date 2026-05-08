@@ -11,7 +11,6 @@ import zipfile
 import logging
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple
-import json
 
 # 初始化日志记录器
 logger = logging.getLogger(__name__)
@@ -28,10 +27,9 @@ class WorkspaceManager:
     TEX_SRC_DIR = 'tex'         # 存放原始 LaTeX 压缩包 (如 .tar.gz, .tgz)
     EN_MD_DIR = 'en'            # 存放解析后的英文 Markdown 文件
     ZH_MD_DIR = 'zh'            # 存放翻译后的中文 Markdown 文件
-    JSON_CACHE_DIR = 'cache'    # 存放段落翻译的哈希缓存 (断点续传核心)
     TEMP_DIR = 'tmp'            # 存放临时文件 (如解压 tex 时的临时空间)
-    GLOSSARY_DIR = 'glossary'   # 【新增】存放抽取出的全局术语表
-    PDF_DIR = 'pdf'             # 【新增】存放原始 PDF 文件
+    GLOSSARY_DIR = 'glossary'   # 存放抽取出的全局术语表
+    PDF_DIR = 'pdf'             # 存放原始 PDF 文件
 
     def __init__(self, workspace_root: str = 'papers'):
         """Initialize the workspace manager.
@@ -59,10 +57,9 @@ class WorkspaceManager:
             self.workspace_root / self.TEX_SRC_DIR,
             self.workspace_root / self.EN_MD_DIR,
             self.workspace_root / self.ZH_MD_DIR,
-            self.workspace_root / self.JSON_CACHE_DIR,
             self.workspace_root / self.TEMP_DIR,
-            self.workspace_root / self.GLOSSARY_DIR,  # 同步 tree 结构
-            self.workspace_root / self.PDF_DIR,       # 同步 tree 结构
+            self.workspace_root / self.GLOSSARY_DIR,
+            self.workspace_root / self.PDF_DIR,
         ]
         
         for d in dirs:

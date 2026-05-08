@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .summarize import SUMMARY_SYSTEM_PROMPT
+
 from ..base import BaseSkill, SkillContext, SkillResult
 
 
@@ -118,4 +120,6 @@ class CompareSkill(BaseSkill):
 
         truncated = source_text[:12000]
         # 这里走回退摘要时，仍沿用 compare 技能当前模型，保证行为一致
-        return context.llm_client.summarize(truncated, model=active_model)
+        return context.llm_client.summarize(
+            truncated, model=active_model, system_prompt=SUMMARY_SYSTEM_PROMPT
+        )

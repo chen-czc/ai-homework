@@ -12,7 +12,6 @@ build/
 papers/tex/*
 papers/en/*
 papers/zh/*
-papers/cache/*
 papers/tmp/*
 papers/pdf/*
 papers/glossary/*

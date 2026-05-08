@@ -11,6 +11,11 @@ from typing import Any, Dict, List, Optional
 from tqdm import tqdm
 
 from ..base import BaseSkill, SkillContext, SkillResult
+from ..utils import split_into_batches
+
+from tqdm import tqdm
+
+from ..base import BaseSkill, SkillContext, SkillResult
 
 # =====================================================================
 # 翻译宏配置
@@ -62,7 +67,7 @@ class TranslateSkill(BaseSkill):
                 glossary = self._ensure_glossary(context, paper_id, en_text, active_model)
 
                 # 3) 按次数均匀分批
-                batches = self._split_into_batches(paragraphs, TRANSLATE_BATCH_COUNT)
+                batches = split_into_batches(paragraphs, TRANSLATE_BATCH_COUNT)
 
                 # 4) 逐批翻译，利用 prev_context 保持术语一致性
                 translated: List[str] = []
@@ -158,32 +163,6 @@ class TranslateSkill(BaseSkill):
             {"role": "user", "content": prompt},
         ]
         return context.llm_client.chat(messages, temperature=0.1, model=model)
-
-    # ------------------------------------------------------------------
-    # 分批工具
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _split_into_batches(paragraphs: List[str], num_batches: int) -> List[List[str]]:
-        """将段落列表均匀分成 num_batches 批。
-
-        例：10 段分 3 批 -> [4段, 3段, 3段]
-        """
-        n = len(paragraphs)
-        if num_batches <= 0 or n == 0:
-            return [paragraphs] if paragraphs else []
-        # 实际批次数不超过段落数
-        num_batches = min(num_batches, n)
-        batch_size = n // num_batches
-        remainder = n % num_batches
-        batches: List[List[str]] = []
-        idx = 0
-        for i in range(num_batches):
-            # 前 remainder 批多分一段，保证均匀
-            size = batch_size + (1 if i < remainder else 0)
-            batches.append(paragraphs[idx:idx + size])
-            idx += size
-        return batches
 
     def _read_en_text(self, context: SkillContext, paper_id: str) -> str:
         """优先从标准 en 目录读取待翻译文本。"""
